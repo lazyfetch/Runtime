@@ -38,8 +38,9 @@ vm.page-cluster=0
 EOF
 sysctl --system >/dev/null
 
-echo "==> Freeing memory: disable snapd"
+echo "==> Freeing memory and closing unused ports: disable snapd and rpcbind"
 systemctl disable --now snapd.service snapd.socket snapd.seeded.service >/dev/null 2>&1 || true
+systemctl disable --now rpcbind.service rpcbind.socket >/dev/null 2>&1 || true
 
 echo "==> Redis: localhost only, capped memory"
 sed -i 's/^#\?\s*maxmemory .*/maxmemory 64mb/' /etc/redis/redis.conf

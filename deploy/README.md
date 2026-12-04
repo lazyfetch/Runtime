@@ -62,7 +62,19 @@ Open ports 80 and 443 in the cloud firewall. Point the frontend's `VITE_API_BASE
 `start.sh` runs `/opt/runtime/engine` when it exists and `executor.backend=bwrap`; otherwise it runs the jar with the JVM. Delete `/opt/runtime/engine` to force the jar.
 
 ## Updating
-Copy the new binary and jar, re-run the `install` and `extract` commands, then `sudo systemctl restart runtime`.
+Manual: copy the new binary and jar, re-run the `install` and `extract` commands, then `sudo systemctl restart runtime`.
+
+Automatic (jar): `.github/workflows/deploy-backend.yml` builds the jar on every push to `main` that touches `backend/`, uploads it over SSH and restarts the service. If the new version does not answer its health check within 90 seconds, the previous version is restored and the workflow fails.
+
+One-time setup:
+```bash
+ssh-keygen -t ed25519 -N "" -C github-actions-runtime-deploy -f ~/.ssh/runtime_deploy
+scp ~/.ssh/runtime_deploy.pub deploy/deploy-receive.sh deploy/install-jar.sh deploy/setup-deploy-user.sh <user>@<vm>:/tmp/
+ssh <user>@<vm> sudo bash /tmp/setup-deploy-user.sh /tmp/runtime_deploy.pub
+```
+Then add three repository secrets: `DEPLOY_SSH_KEY` (contents of `~/.ssh/runtime_deploy`), `DEPLOY_HOST` (VM IP) and `DEPLOY_KNOWN_HOSTS` (output of `ssh-keyscan -t ed25519 <vm-ip>`, checked against the fingerprint you already trust).
+
+The key only works for the `deploy` user, which has no shell: its sole command reads a jar from stdin, verifies it, and runs `/usr/local/sbin/runtime-install-jar` (its only sudo permission).
 
 ## Tuning knobs (`application.properties`)
 | Property | Default in code | Small-VM value |
