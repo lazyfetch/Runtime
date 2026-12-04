@@ -5,7 +5,7 @@ DIR=/opt/runtime
 CONF="--spring.config.additional-location=file:$DIR/application.properties"
 BACKEND=$(grep -E '^executor\.backend=' "$DIR/application.properties" | tail -1 | cut -d= -f2 | tr -d ' ')
 
-if [ -x "$DIR/engine" ] && [ "$BACKEND" = "bwrap" ]; then
+if [ -x "$DIR/engine" ] && [ "$BACKEND" = "bwrap" ] && [ "$(uname -m)" = "x86_64" ]; then
   exec "$DIR/engine" -Xmx128m "$CONF"
 fi
 

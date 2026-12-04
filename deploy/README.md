@@ -18,8 +18,9 @@ scp target/engine target/engine-0.0.1-SNAPSHOT.jar ../deploy/* <user>@<vm>:/tmp/
 
 ## 2. Set up the VM
 ```bash
-sudo API_DOMAIN=api.example.com bash /tmp/setup-vm.sh
+sudo API_DOMAIN=api.example.com FRONTEND_URL=https://www.example.com bash /tmp/setup-vm.sh
 ```
+Before running certbot, add a DNS `A` record for the API domain pointing at the VM's static public IP.
 Add `LOCAL_POSTGRES=1` to run Postgres on the VM; otherwise point the datasource at a hosted Postgres (e.g. Neon).
 
 The script installs Docker, Java 21, Redis, Nginx, zram and bubblewrap, adds swap, caps Redis memory, pulls the runner images, and installs the `runtime` systemd service.
@@ -30,7 +31,7 @@ The script installs Docker, Java 21, Redis, Nginx, zram and bubblewrap, adds swa
 | `docker` (code default) | One Docker container per run |
 | `bwrap` (setup default) | bubblewrap sandbox: user/PID/mount/network namespaces, read-only root, cgroup v2 limits (128 MB, 0.5 CPU, 50 PIDs), seccomp filter, 10 MB file-size cap |
 
-Both run the same commands in the same toolchains: `export-rootfs.sh` unpacks the runner Docker images into `/opt/runtime/rootfs`. The Java rootfs also gets a class-data sharing archive (`/opt/cds/app.jsa`) built during export, which roughly halves Java startup. With `bwrap`, setup stops the Docker daemon afterwards to save memory. Requires Ubuntu 24.04 or newer (bubblewrap ≥ 0.8).
+Both run the same commands in the same toolchains: `export-rootfs.sh` unpacks the runner Docker images into `/opt/runtime/rootfs`. The Java rootfs also gets a class-data sharing archive (`/opt/cds/app.jsa`) built during export, which roughly halves Java startup. With `bwrap`, setup stops the Docker daemon afterwards to save memory. Requires Ubuntu 24.04 or newer (bubblewrap ≥ 0.8). Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor, so setup installs a small profile (`/etc/apparmor.d/runtime-bwrap`) that allows them for `/usr/bin/bwrap` only. If the sandbox self-test still fails, setup switches to `docker` and keeps the Docker daemon running.
 
 Switch back to Docker at any time:
 ```bash

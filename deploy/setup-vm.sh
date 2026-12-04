@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # One-time setup for a small Ubuntu 22.04/24.04 VM (1-2 GB RAM).
-# Usage: sudo API_DOMAIN=api.example.com [LOCAL_POSTGRES=1] [EXECUTOR=bwrap|docker] bash setup-vm.sh
+# Usage: sudo API_DOMAIN=api.example.com FRONTEND_URL=https://www.example.com [LOCAL_POSTGRES=1] [EXECUTOR=bwrap|docker] bash setup-vm.sh
 set -euo pipefail
 
 [ "$(id -u)" -eq 0 ] || { echo "Run with sudo"; exit 1; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 API_DOMAIN="${API_DOMAIN:-}"
+FRONTEND_URL="${FRONTEND_URL:-}"
 LOCAL_POSTGRES="${LOCAL_POSTGRES:-0}"
 EXECUTOR="${EXECUTOR:-bwrap}"
 SWAP_GB="${SWAP_GB:-2}"
@@ -36,6 +37,9 @@ vm.swappiness=100
 vm.page-cluster=0
 EOF
 sysctl --system >/dev/null
+
+echo "==> Freeing memory: disable snapd"
+systemctl disable --now snapd.service snapd.socket snapd.seeded.service >/dev/null 2>&1 || true
 
 echo "==> Redis: localhost only, capped memory"
 sed -i 's/^#\?\s*maxmemory .*/maxmemory 64mb/' /etc/redis/redis.conf
@@ -69,19 +73,37 @@ systemctl daemon-reload
 systemctl enable runtime >/dev/null
 
 sed -i "s/^executor.backend=.*/executor.backend=$EXECUTOR/" /opt/runtime/application.properties
+if [ -n "$FRONTEND_URL" ]; then
+  sed -i "s|^allowed.origins=.*|allowed.origins=$FRONTEND_URL|; s|^frontend.url=.*|frontend.url=$FRONTEND_URL|" /opt/runtime/application.properties
+fi
 
 if [ "$EXECUTOR" = "bwrap" ]; then
+  echo "==> Sandbox: allow bubblewrap to create user namespaces (Ubuntu 24.04+ AppArmor restriction)"
+  if [ -f /etc/apparmor.d/abi/4.0 ]; then
+    cat > /etc/apparmor.d/runtime-bwrap <<'PROFILE'
+abi <abi/4.0>,
+include <tunables/global>
+
+profile runtime-bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/runtime-bwrap>
+}
+PROFILE
+    apparmor_parser -r /etc/apparmor.d/runtime-bwrap
+  fi
+
   echo "==> Sandbox: seccomp filter and runner root filesystems"
   python3 "$HERE/gen-seccomp.py" /opt/runtime/seccomp.bpf
   bash "$HERE/export-rootfs.sh" /opt/runtime/rootfs /opt/runtime/application.properties
   chmod 644 /opt/runtime/seccomp.bpf
   if sudo -u runtime bwrap --unshare-all --unshare-user --ro-bind /opt/runtime/rootfs/python / --proc /proc --dev /dev --tmpfs /tmp python3 -c 'print("ok")' >/dev/null 2>&1; then
     echo "    bwrap sandbox works for the runtime user"
+    echo "==> Stopping Docker to free memory (start it again to re-export images)"
+    systemctl disable --now docker.service docker.socket containerd.service >/dev/null 2>&1 || true
   else
-    echo "    WARNING: bwrap failed for the runtime user (check AppArmor user namespace settings); use EXECUTOR=docker"
+    echo "    WARNING: bwrap failed for the runtime user; falling back to executor.backend=docker"
+    sed -i "s/^executor.backend=.*/executor.backend=docker/" /opt/runtime/application.properties
   fi
-  echo "==> Stopping Docker to free memory (start it again to re-export images)"
-  systemctl disable --now docker.service docker.socket containerd.service >/dev/null 2>&1 || true
 fi
 
 if [ "$LOCAL_POSTGRES" = "1" ]; then
@@ -110,7 +132,7 @@ fi
 cat <<EOF
 
 Done. Next:
-  1. Edit /opt/runtime/application.properties (database, origins, Google OAuth).
+  1. Edit /opt/runtime/application.properties (database, Google OAuth; origins if FRONTEND_URL was not set).
   2. Install the backend (native binary for bwrap, jar for docker or as fallback):
        sudo install -o runtime -m 755 /tmp/engine /opt/runtime/engine
        sudo -u runtime java -Djarmode=tools -jar /tmp/engine-0.0.1-SNAPSHOT.jar extract --force --destination /opt/runtime/app
