@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# One-time setup for a small Ubuntu 22.04/24.04 VM (1-2 GB RAM).
+# Usage: sudo API_DOMAIN=api.example.com [LOCAL_POSTGRES=1] bash setup-vm.sh
+set -euo pipefail
+
+[ "$(id -u)" -eq 0 ] || { echo "Run with sudo"; exit 1; }
+HERE="$(cd "$(dirname "$0")" && pwd)"
+API_DOMAIN="${API_DOMAIN:-}"
+LOCAL_POSTGRES="${LOCAL_POSTGRES:-0}"
+SWAP_GB="${SWAP_GB:-2}"
+IMAGES="eclipse-temurin:17 python:3.11-slim gcc:latest node:18-alpine"
+
+echo "==> Packages"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -y -q docker.io openjdk-21-jre-headless redis-server nginx certbot python3-certbot-nginx zram-tools
+if [ "$LOCAL_POSTGRES" = "1" ]; then
+  apt-get install -y -q postgresql
+fi
+
+echo "==> Memory: zram (compressed RAM swap) + disk swap fallback"
+cat > /etc/default/zramswap <<'EOF'
+ALGO=zstd
+PERCENT=60
+PRIORITY=100
+EOF
+systemctl restart zramswap
+if ! swapon --show=NAME --noheadings | grep -q '^/swapfile$'; then
+  [ -f /swapfile ] || { fallocate -l "${SWAP_GB}G" /swapfile; chmod 600 /swapfile; mkswap /swapfile >/dev/null; }
+  swapon -p 10 /swapfile
+  grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw,pri=10 0 0' >> /etc/fstab
+fi
+cat > /etc/sysctl.d/90-runtime.conf <<'EOF'
+vm.swappiness=100
+vm.page-cluster=0
+EOF
+sysctl --system >/dev/null
+
+echo "==> Redis: localhost only, capped memory"
+sed -i 's/^#\?\s*maxmemory .*/maxmemory 64mb/' /etc/redis/redis.conf
+grep -q '^maxmemory ' /etc/redis/redis.conf || echo 'maxmemory 64mb' >> /etc/redis/redis.conf
+sed -i 's/^#\?\s*maxmemory-policy .*/maxmemory-policy volatile-lru/' /etc/redis/redis.conf
+grep -q '^maxmemory-policy ' /etc/redis/redis.conf || echo 'maxmemory-policy volatile-lru' >> /etc/redis/redis.conf
+systemctl restart redis-server
+
+echo "==> Docker: log rotation"
+if [ ! -f /etc/docker/daemon.json ]; then
+  echo '{"log-driver":"json-file","log-opts":{"max-size":"10m","max-file":"2"}}' > /etc/docker/daemon.json
+  systemctl restart docker
+fi
+
+echo "==> Runner images (this takes a while)"
+for img in $IMAGES; do docker pull -q "$img"; done
+
+echo "==> Service user and files"
+id runtime >/dev/null 2>&1 || useradd --system --create-home --shell /usr/sbin/nologin runtime
+usermod -aG docker runtime
+mkdir -p /opt/runtime
+if [ ! -f /opt/runtime/application.properties ]; then
+  cp "$HERE/application.properties.example" /opt/runtime/application.properties
+  sed -i "s/CHANGE_ME_64_RANDOM_HEX_CHARS/$(openssl rand -hex 32)/" /opt/runtime/application.properties
+fi
+chown -R runtime:runtime /opt/runtime
+chmod 600 /opt/runtime/application.properties
+cp "$HERE/runtime.service" /etc/systemd/system/runtime.service
+systemctl daemon-reload
+systemctl enable runtime >/dev/null
+
+if [ "$LOCAL_POSTGRES" = "1" ]; then
+  echo "==> Local Postgres (small footprint)"
+  PGCONF=$(ls /etc/postgresql/*/main/postgresql.conf | head -1)
+  cat >> "$PGCONF" <<'EOF'
+shared_buffers = 32MB
+max_connections = 20
+work_mem = 2MB
+EOF
+  systemctl restart postgresql
+  PGPW=$(openssl rand -hex 16)
+  sudo -u postgres psql -qc "CREATE USER runtime WITH PASSWORD '$PGPW';" 2>/dev/null || sudo -u postgres psql -qc "ALTER USER runtime WITH PASSWORD '$PGPW';"
+  sudo -u postgres psql -qc "CREATE DATABASE runtimedb OWNER runtime;" 2>/dev/null || true
+  sed -i "s/^spring.datasource.username=.*/spring.datasource.username=runtime/; s/^spring.datasource.password=.*/spring.datasource.password=$PGPW/" /opt/runtime/application.properties
+fi
+
+if [ -n "$API_DOMAIN" ]; then
+  echo "==> Nginx for $API_DOMAIN"
+  sed "s/API_DOMAIN/$API_DOMAIN/" "$HERE/nginx-runtime.conf" > /etc/nginx/sites-available/runtime
+  ln -sf /etc/nginx/sites-available/runtime /etc/nginx/sites-enabled/runtime
+  rm -f /etc/nginx/sites-enabled/default
+  nginx -t && systemctl reload nginx
+fi
+
+cat <<EOF
+
+Done. Next:
+  1. Edit /opt/runtime/application.properties (database, origins, Google OAuth).
+  2. Copy the backend jar here and extract it:
+       sudo -u runtime java -Djarmode=tools -jar /tmp/engine-0.0.1-SNAPSHOT.jar extract --force --destination /opt/runtime/app
+  3. sudo systemctl start runtime && journalctl -u runtime -f
+  4. HTTPS: sudo certbot --nginx -d ${API_DOMAIN:-<your api domain>}
+EOF

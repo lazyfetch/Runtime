@@ -10,6 +10,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -29,13 +30,15 @@ public class WebSocketHandler extends TextWebSocketHandler {
     private final Map<String, InteractiveSession> sessions = new ConcurrentHashMap<>();
     private final Map<String, ScheduledFuture<?>> ttlFutures = new ConcurrentHashMap<>();
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(4);
-    private final Semaphore semaphore = new Semaphore(50);
+    private final Semaphore semaphore;
 
     private static final long MAX_OUTPUT_BYTES = 1_048_576L;
     private static final int TTL_SECONDS = 60;
 
-    public WebSocketHandler(DockerExecutorUtil dockerExecutorUtil) {
+    public WebSocketHandler(DockerExecutorUtil dockerExecutorUtil,
+                            @Value("${ws.max-sessions:50}") int maxSessions) {
         this.dockerExecutorUtil = dockerExecutorUtil;
+        this.semaphore = new Semaphore(maxSessions);
     }
 
     @Override

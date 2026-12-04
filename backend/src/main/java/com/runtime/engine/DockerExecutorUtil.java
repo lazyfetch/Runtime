@@ -6,6 +6,7 @@ import com.github.dockerjava.api.model.*;
 import com.runtime.model.ExecutionResult;
 import com.runtime.model.ApiResponse;
 import com.runtime.model.InteractiveSession;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.io.*;
@@ -40,8 +41,31 @@ public class DockerExecutorUtil {
     );
 
 
+    @Value("${runner.image.java:eclipse-temurin:17}")
+    private String javaImage;
+    @Value("${runner.image.python:python:3.11}")
+    private String pythonImage;
+    @Value("${runner.image.gcc:gcc:latest}")
+    private String gccImage;
+    @Value("${runner.image.node:node:18}")
+    private String nodeImage;
+
+    private static final String JAVA_RUN_FLAGS =
+            "-XX:TieredStopAtLevel=1 -XX:+UseSerialGC -Xshare:auto -XX:MaxRAMPercentage=60 -Xss512k";
+
+    private static final Pattern FIRST_TOP_LEVEL_TYPE =
+            Pattern.compile("(?m)^(?:public\\s+|final\\s+|abstract\\s+)*(?:class|interface|enum|record)\\s+(\\w+)");
+
     public DockerExecutorUtil(DockerClient dockerClient) {
         this.dockerClient = dockerClient;
+    }
+
+    private String javaCommand(String code, String className) {
+        Matcher first = FIRST_TOP_LEVEL_TYPE.matcher(code);
+        if (first.find() && first.group(1).equals(className)) {
+            return "java " + JAVA_RUN_FLAGS + " " + className + ".java";
+        }
+        return "javac " + className + ".java && java " + JAVA_RUN_FLAGS + " " + className;
     }
 
 
@@ -216,10 +240,10 @@ public class DockerExecutorUtil {
 
     private String getDockerImage(String language) {
         return switch (language.toLowerCase()) {
-            case "java"             -> "eclipse-temurin:17";
-            case "python"           -> "python:3.11";
-            case "c", "cpp"         -> "gcc:latest";
-            case "js", "javascript" -> "node:18";
+            case "java"             -> javaImage;
+            case "python"           -> pythonImage;
+            case "c", "cpp"         -> gccImage;
+            case "js", "javascript" -> nodeImage;
             default -> throw new IllegalArgumentException("Unsupported language: " + language);
         };
     }
@@ -231,7 +255,7 @@ public class DockerExecutorUtil {
         return switch (language.toLowerCase()) {
             case "java" -> {
                 String className = extractJavaClassName(code);
-                yield new String[]{"sh", "-c", "javac " + className + ".java && java " + className + inputRedirect};
+                yield new String[]{"sh", "-c", javaCommand(code, className) + inputRedirect};
             }
             case "python"           -> new String[]{"sh", "-c", "python main.py" + inputRedirect};
             case "c"                -> new String[]{"sh", "-c", "gcc main.c -o main && ./main" + inputRedirect};
@@ -253,7 +277,7 @@ public class DockerExecutorUtil {
         return switch (language.toLowerCase()) {
             case "java" -> {
                 String className = extractJavaClassName(code);
-                yield new String[]{"sh", "-c", "javac " + className + ".java && java " + className};
+                yield new String[]{"sh", "-c", javaCommand(code, className)};
             }
             case "python" -> new String[]{"sh", "-c", "python -u main.py"};
             case "c"      -> new String[]{"sh", "-c", "gcc main.c -o main && stdbuf -o0 -e0 ./main"};
