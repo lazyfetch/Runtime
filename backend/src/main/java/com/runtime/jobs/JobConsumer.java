@@ -61,7 +61,8 @@ public class JobConsumer
                 redisTemplate.opsForValue().set("result:" + jobId, resultJson, Duration.ofHours(1));
                 redisTemplate.opsForValue().set("status:" + jobId, "COMPLETED", Duration.ofHours(1));
 
-                if (cacheKey != null)
+                // Only cache real program results
+                if (cacheKey != null && result.getData() != null)
                 {
                     redisTemplate.opsForValue().set(cacheKey, resultJson, Duration.ofHours(1));
                     System.out.println("Result cached: " + cacheKey);
