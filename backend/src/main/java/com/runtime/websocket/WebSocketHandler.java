@@ -18,13 +18,13 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.runtime.engine.DockerExecutorUtil;
+import com.runtime.engine.CodeExecutor;
 import com.runtime.model.InteractiveSession;
 
 @Component
 public class WebSocketHandler extends TextWebSocketHandler {
 
-    private final DockerExecutorUtil dockerExecutorUtil;
+    private final CodeExecutor codeExecutor;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private final Map<String, InteractiveSession> sessions = new ConcurrentHashMap<>();
@@ -35,9 +35,9 @@ public class WebSocketHandler extends TextWebSocketHandler {
     private static final long MAX_OUTPUT_BYTES = 1_048_576L;
     private static final int TTL_SECONDS = 60;
 
-    public WebSocketHandler(DockerExecutorUtil dockerExecutorUtil,
+    public WebSocketHandler(CodeExecutor codeExecutor,
                             @Value("${ws.max-sessions:50}") int maxSessions) {
-        this.dockerExecutorUtil = dockerExecutorUtil;
+        this.codeExecutor = codeExecutor;
         this.semaphore = new Semaphore(maxSessions);
     }
 
@@ -76,7 +76,7 @@ public class WebSocketHandler extends TextWebSocketHandler {
                 // Flag to stop callback after session is dead
                 AtomicBoolean killed = new AtomicBoolean(false);
 
-                InteractiveSession newSession = dockerExecutorUtil.executeInteractive(
+                InteractiveSession newSession = codeExecutor.executeInteractive(
                         code, language,
                         outputBytes -> {
                             // Stop immediately if killed
@@ -178,14 +178,7 @@ public class WebSocketHandler extends TextWebSocketHandler {
 
         try { s.getDockerInput().close(); } catch (IOException ignored) {}
 
-        try {
-            dockerExecutorUtil.getDockerClient().killContainerCmd(s.getContainerId()).exec();
-        } catch (Exception ignored) {}
-
-        try {
-            dockerExecutorUtil.getDockerClient().removeContainerCmd(s.getContainerId()).withForce(true).exec();
-            System.out.println("Removed container: " + s.getContainerId());
-        } catch (Exception ignored) {}
+        codeExecutor.terminate(s);
 
         java.io.File tempDir = new java.io.File(s.getTempDirPath());
         deleteDirectory(tempDir);

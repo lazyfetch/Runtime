@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
 # One-time setup for a small Ubuntu 22.04/24.04 VM (1-2 GB RAM).
-# Usage: sudo API_DOMAIN=api.example.com [LOCAL_POSTGRES=1] bash setup-vm.sh
+# Usage: sudo API_DOMAIN=api.example.com [LOCAL_POSTGRES=1] [EXECUTOR=bwrap|docker] bash setup-vm.sh
 set -euo pipefail
 
 [ "$(id -u)" -eq 0 ] || { echo "Run with sudo"; exit 1; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 API_DOMAIN="${API_DOMAIN:-}"
 LOCAL_POSTGRES="${LOCAL_POSTGRES:-0}"
+EXECUTOR="${EXECUTOR:-bwrap}"
 SWAP_GB="${SWAP_GB:-2}"
 IMAGES="eclipse-temurin:17 python:3.11-slim gcc:latest node:18-alpine"
 
 echo "==> Packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q docker.io openjdk-21-jre-headless redis-server nginx certbot python3-certbot-nginx zram-tools
+apt-get install -y -q docker.io openjdk-21-jre-headless redis-server nginx certbot python3-certbot-nginx zram-tools bubblewrap python3-seccomp
 if [ "$LOCAL_POSTGRES" = "1" ]; then
   apt-get install -y -q postgresql
 fi
@@ -65,6 +66,22 @@ chmod 600 /opt/runtime/application.properties
 cp "$HERE/runtime.service" /etc/systemd/system/runtime.service
 systemctl daemon-reload
 systemctl enable runtime >/dev/null
+
+sed -i "s/^executor.backend=.*/executor.backend=$EXECUTOR/" /opt/runtime/application.properties
+
+if [ "$EXECUTOR" = "bwrap" ]; then
+  echo "==> Sandbox: seccomp filter and runner root filesystems"
+  python3 "$HERE/gen-seccomp.py" /opt/runtime/seccomp.bpf
+  bash "$HERE/export-rootfs.sh" /opt/runtime/rootfs /opt/runtime/application.properties
+  chmod 644 /opt/runtime/seccomp.bpf
+  if sudo -u runtime bwrap --unshare-all --unshare-user --ro-bind /opt/runtime/rootfs/python / --proc /proc --dev /dev --tmpfs /tmp python3 -c 'print("ok")' >/dev/null 2>&1; then
+    echo "    bwrap sandbox works for the runtime user"
+  else
+    echo "    WARNING: bwrap failed for the runtime user (check AppArmor user namespace settings); use EXECUTOR=docker"
+  fi
+  echo "==> Stopping Docker to free memory (start it again to re-export images)"
+  systemctl disable --now docker.service docker.socket containerd.service >/dev/null 2>&1 || true
+fi
 
 if [ "$LOCAL_POSTGRES" = "1" ]; then
   echo "==> Local Postgres (small footprint)"

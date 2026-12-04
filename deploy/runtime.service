@@ -2,7 +2,6 @@
 Description=Runtime backend
 After=network-online.target docker.service redis-server.service
 Wants=network-online.target
-Requires=docker.service
 
 [Service]
 User=runtime
@@ -18,6 +17,7 @@ ExecStart=/usr/bin/java \
   -XX:SharedArchiveFile=/opt/runtime/app.jsa -XX:+AutoCreateSharedArchive \
   -jar /opt/runtime/app/engine-0.0.1-SNAPSHOT.jar \
   --spring.config.additional-location=file:/opt/runtime/application.properties
+Delegate=yes
 Restart=always
 RestartSec=5
 

@@ -1,7 +1,7 @@
 package com.runtime.controller;
 
 import com.runtime.config.JwtUtil;
-import com.runtime.engine.DockerExecutorUtil;
+import com.runtime.engine.CodeExecutor;
 import com.runtime.model.ApiResponse;
 import com.runtime.model.CodeExecutionRequest;
 import com.runtime.model.ExecutionResult;
@@ -15,14 +15,14 @@ import org.springframework.web.bind.annotation.*;
 public class DirectExecutionController
 {
 
-    private final DockerExecutorUtil dockerExecutorUtil;
+    private final CodeExecutor codeExecutor;
     private final SubmissionService submissionService;
     private final JwtUtil jwtUtil;
 
-    public DirectExecutionController(DockerExecutorUtil dockerExecutorUtil,
+    public DirectExecutionController(CodeExecutor codeExecutor,
                                      SubmissionService submissionService,
                                      JwtUtil jwtUtil) {
-        this.dockerExecutorUtil = dockerExecutorUtil;
+        this.codeExecutor = codeExecutor;
         this.submissionService = submissionService;
         this.jwtUtil = jwtUtil;
     }
@@ -32,7 +32,7 @@ public class DirectExecutionController
             @RequestBody CodeExecutionRequest request,
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
         System.out.println(">>> DirectExecutionController handling request");
-        ApiResponse<ExecutionResult> response = dockerExecutorUtil.execute(
+        ApiResponse<ExecutionResult> response = codeExecutor.execute(
                 request.getCode(),
                 request.getLanguage(),
                 request.getStdin()

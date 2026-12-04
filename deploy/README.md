@@ -14,7 +14,29 @@ sudo API_DOMAIN=api.example.com bash /tmp/setup-vm.sh
 ```
 Add `LOCAL_POSTGRES=1` to run Postgres on the VM; otherwise point the datasource at a hosted Postgres (e.g. Neon).
 
-The script installs Docker, Java 21, Redis, Nginx and zram, adds swap, caps Redis memory, pulls the runner images, and installs the `runtime` systemd service.
+The script installs Docker, Java 21, Redis, Nginx, zram and bubblewrap, adds swap, caps Redis memory, pulls the runner images, and installs the `runtime` systemd service.
+
+## Execution backends
+| `executor.backend` | How each run is isolated |
+|---|---|
+| `docker` (code default) | One Docker container per run |
+| `bwrap` (setup default) | bubblewrap sandbox: user/PID/mount/network namespaces, read-only root, cgroup v2 limits (128 MB, 0.5 CPU, 50 PIDs), seccomp filter, 10 MB file-size cap |
+
+Both run the same commands in the same toolchains: `export-rootfs.sh` unpacks the runner Docker images into `/opt/runtime/rootfs`. With `bwrap`, setup stops the Docker daemon afterwards to save memory. Requires Ubuntu 24.04 or newer (bubblewrap ≥ 0.8).
+
+Switch back to Docker at any time:
+```bash
+sudo systemctl enable --now docker
+sudo sed -i 's/^executor.backend=.*/executor.backend=docker/' /opt/runtime/application.properties
+sudo systemctl restart runtime
+```
+
+Changing a `runner.image.*` value with `bwrap` needs a re-export:
+```bash
+sudo systemctl start docker
+sudo bash /tmp/export-rootfs.sh /opt/runtime/rootfs /opt/runtime/application.properties
+sudo systemctl stop docker docker.socket containerd && sudo systemctl restart runtime
+```
 
 ## 3. Configure and start
 ```bash
@@ -33,6 +55,7 @@ Copy the new jar, re-run the `extract` command, then `sudo systemctl restart run
 ## Tuning knobs (`application.properties`)
 | Property | Default in code | Small-VM value |
 |---|---|---|
+| `executor.backend` | docker | bwrap |
 | `executor.workers` | 1 | 2 |
 | `executor.min-free-mb` | 0 (off) | 200 |
 | `ws.max-sessions` | 50 | 6 |

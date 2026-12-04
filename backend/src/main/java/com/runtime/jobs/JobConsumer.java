@@ -16,7 +16,7 @@ import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.runtime.engine.DockerExecutorUtil;
+import com.runtime.engine.CodeExecutor;
 import com.runtime.model.ApiResponse;
 import com.runtime.model.ExecutionResult;
 import com.runtime.service.SubmissionService;
@@ -29,7 +29,7 @@ public class JobConsumer
 {
     private final StringRedisTemplate redisTemplate;
     private static final String QUEUE_NAME = "Runtime";
-    private final DockerExecutorUtil dockerExecutorUtil;
+    private final CodeExecutor codeExecutor;
     private final SubmissionService submissionService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -43,11 +43,11 @@ public class JobConsumer
     private volatile boolean running = true;
 
     public JobConsumer(StringRedisTemplate redisTemplate,
-                       DockerExecutorUtil dockerExecutorUtil,
+                       CodeExecutor codeExecutor,
                        SubmissionService submissionService)
     {
         this.redisTemplate = redisTemplate;
-        this.dockerExecutorUtil = dockerExecutorUtil;
+        this.codeExecutor = codeExecutor;
         this.submissionService = submissionService;
     }
 
@@ -145,7 +145,7 @@ public class JobConsumer
 
             redisTemplate.opsForValue().set("status:" + jobId, "RUNNING");
 
-            ApiResponse<ExecutionResult> result = dockerExecutorUtil.execute(code, language, stdin);
+            ApiResponse<ExecutionResult> result = codeExecutor.execute(code, language, stdin);
 
             String resultJson = objectMapper.writeValueAsString(result);
 
@@ -175,7 +175,7 @@ public class JobConsumer
 
             System.out.println("Job completed: " + jobId);
         }
-        catch (Exception e)
+        catch (Throwable e)
         {
             System.err.println("Failed to process job: " + e.getMessage());
             if (jobId != null)

@@ -27,6 +27,10 @@ spring.security.oauth2.client.registration.google.scope=email,profile
 server.tomcat.threads.max=40
 server.tomcat.threads.min-spare=4
 
+executor.backend=bwrap
+executor.bwrap.rootfs-dir=/opt/runtime/rootfs
+executor.bwrap.seccomp-file=/opt/runtime/seccomp.bpf
+
 executor.workers=2
 executor.min-free-mb=200
 ws.max-sessions=6
