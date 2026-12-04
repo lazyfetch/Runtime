@@ -9,7 +9,7 @@ NAME=engine-0.0.1-SNAPSHOT.jar
 
 healthy() {
   for _ in $(seq 1 90); do
-    if systemctl is-active --quiet runtime && curl -fs -o /dev/null -X POST http://127.0.0.1:8081/api/auth/guest; then
+    if systemctl is-active --quiet runtime && curl -fs -o /dev/null http://127.0.0.1:8081/api/health; then
       return 0
     fi
     sleep 1
