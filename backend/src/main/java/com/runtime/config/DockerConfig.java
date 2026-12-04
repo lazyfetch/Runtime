@@ -1,6 +1,7 @@
 package com.runtime.config;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -10,6 +11,7 @@ import com.github.dockerjava.core.DockerClientImpl;
 import com.github.dockerjava.httpclient5.ApacheDockerHttpClient;
 
 @Configuration
+@ConditionalOnProperty(name = "executor.backend", havingValue = "docker", matchIfMissing = true)
 public class DockerConfig {
 
     @Value("${docker.host:unix:///var/run/docker.sock}")

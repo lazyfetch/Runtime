@@ -7,16 +7,7 @@ Wants=network-online.target
 User=runtime
 Group=runtime
 WorkingDirectory=/opt/runtime
-ExecStart=/usr/bin/java \
-  -Xms64m -Xmx256m -Xss512k \
-  -XX:+UseSerialGC \
-  -XX:MaxMetaspaceSize=160m \
-  -XX:ReservedCodeCacheSize=48m \
-  -XX:TieredStopAtLevel=1 \
-  -XX:+ExitOnOutOfMemoryError \
-  -XX:SharedArchiveFile=/opt/runtime/app.jsa -XX:+AutoCreateSharedArchive \
-  -jar /opt/runtime/app/engine-0.0.1-SNAPSHOT.jar \
-  --spring.config.additional-location=file:/opt/runtime/application.properties
+ExecStart=/bin/sh /opt/runtime/start.sh
 Delegate=yes
 Restart=always
 RestartSec=5

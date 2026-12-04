@@ -64,6 +64,7 @@ fi
 chown -R runtime:runtime /opt/runtime
 chmod 600 /opt/runtime/application.properties
 cp "$HERE/runtime.service" /etc/systemd/system/runtime.service
+install -m 755 "$HERE/start.sh" /opt/runtime/start.sh
 systemctl daemon-reload
 systemctl enable runtime >/dev/null
 
@@ -110,7 +111,8 @@ cat <<EOF
 
 Done. Next:
   1. Edit /opt/runtime/application.properties (database, origins, Google OAuth).
-  2. Copy the backend jar here and extract it:
+  2. Install the backend (native binary for bwrap, jar for docker or as fallback):
+       sudo install -o runtime -m 755 /tmp/engine /opt/runtime/engine
        sudo -u runtime java -Djarmode=tools -jar /tmp/engine-0.0.1-SNAPSHOT.jar extract --force --destination /opt/runtime/app
   3. sudo systemctl start runtime && journalctl -u runtime -f
   4. HTTPS: sudo certbot --nginx -d ${API_DOMAIN:-<your api domain>}
