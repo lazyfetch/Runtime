@@ -22,7 +22,7 @@ The script installs Docker, Java 21, Redis, Nginx, zram and bubblewrap, adds swa
 | `docker` (code default) | One Docker container per run |
 | `bwrap` (setup default) | bubblewrap sandbox: user/PID/mount/network namespaces, read-only root, cgroup v2 limits (128 MB, 0.5 CPU, 50 PIDs), seccomp filter, 10 MB file-size cap |
 
-Both run the same commands in the same toolchains: `export-rootfs.sh` unpacks the runner Docker images into `/opt/runtime/rootfs`. With `bwrap`, setup stops the Docker daemon afterwards to save memory. Requires Ubuntu 24.04 or newer (bubblewrap ≥ 0.8).
+Both run the same commands in the same toolchains: `export-rootfs.sh` unpacks the runner Docker images into `/opt/runtime/rootfs`. The Java rootfs also gets a class-data sharing archive (`/opt/cds/app.jsa`) built during export, which roughly halves Java startup. With `bwrap`, setup stops the Docker daemon afterwards to save memory. Requires Ubuntu 24.04 or newer (bubblewrap ≥ 0.8).
 
 Switch back to Docker at any time:
 ```bash
@@ -58,9 +58,13 @@ Copy the new jar, re-run the `extract` command, then `sudo systemctl restart run
 | `executor.backend` | docker | bwrap |
 | `executor.workers` | 1 | 2 |
 | `executor.min-free-mb` | 0 (off) | 200 |
+| `executor.max-memory-pressure` | 0 (off) | 10 (PSI `some avg10`, %) |
 | `ws.max-sessions` | 50 | 6 |
 | `runner.image.python` | `python:3.11` | `python:3.11-slim` |
 | `runner.image.node` | `node:18` | `node:18-alpine` |
+
+## Job scheduling
+Worker 0 always takes jobs. Additional workers (`executor.workers`) only take jobs while free memory is above `executor.min-free-mb` and memory pressure is below `executor.max-memory-pressure`, so the VM runs jobs in parallel when it has room and one at a time when it does not.
 
 ## Benchmark
 ```bash

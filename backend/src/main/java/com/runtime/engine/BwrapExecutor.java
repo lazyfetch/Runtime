@@ -33,6 +33,7 @@ import jakarta.annotation.PostConstruct;
 public class BwrapExecutor implements CodeExecutor
 {
     private static final String JVM_MEMORY_FLAG = "-XX:MaxRAM=" + LanguageSupport.MEMORY_LIMIT_BYTES;
+    private static final String JAVA_CDS_ARCHIVE = "/opt/cds/app.jsa";
     private static final String LAUNCHER =
             "echo $$ > \"$1/cgroup.procs\" || exit 125; ulimit -c 0; ulimit -f 20480; s=$2; shift 2; exec \"$@\" 9<\"$s\"";
 
@@ -49,6 +50,7 @@ public class BwrapExecutor implements CodeExecutor
 
     private final Map<String, List<String>> runnerEnv = new HashMap<>();
     private boolean disableUserns;
+    private String javaExtraFlags = JVM_MEMORY_FLAG;
 
     public BwrapExecutor(CgroupManager cgroups)
     {
@@ -85,7 +87,12 @@ public class BwrapExecutor implements CodeExecutor
         p.waitFor();
         Matcher m = Pattern.compile("(\\d+)\\.(\\d+)").matcher(version);
         disableUserns = m.find() && (Integer.parseInt(m.group(1)) > 0 || Integer.parseInt(m.group(2)) >= 8);
-        System.out.println("bwrap executor ready: " + version + ", rootfs " + rootfsDir);
+
+        if (Files.isReadable(Path.of(rootfsDir, "java", JAVA_CDS_ARCHIVE.substring(1)))) {
+            javaExtraFlags = JVM_MEMORY_FLAG + " -XX:SharedArchiveFile=" + JAVA_CDS_ARCHIVE + " -Xlog:cds=off -Xlog:cds+dynamic=off";
+        }
+        System.out.println("bwrap executor ready: " + version + ", rootfs " + rootfsDir
+                + (javaExtraFlags.contains("SharedArchiveFile") ? ", Java CDS archive enabled" : ""));
     }
 
     private List<String> sandboxCommand(String language, Path cgroup, String codeDir, String[] command)
@@ -133,7 +140,7 @@ public class BwrapExecutor implements CodeExecutor
                 Files.writeString(tempDir.resolve("input.txt"), stdin);
             }
 
-            String[] command = LanguageSupport.getRunCommand(language, code, stdin, JVM_MEMORY_FLAG);
+            String[] command = LanguageSupport.getRunCommand(language, code, stdin, javaExtraFlags);
             cgroup = cgroups.createRun();
 
             Process process = new ProcessBuilder(sandboxCommand(language, cgroup, tempDir.toString(), command))
@@ -199,7 +206,7 @@ public class BwrapExecutor implements CodeExecutor
         Files.createDirectories(tempDir);
         Files.writeString(tempDir.resolve(LanguageSupport.getFileName(language, code)), code);
 
-        String[] command = LanguageSupport.getRunCommandInteractive(language, code, JVM_MEMORY_FLAG);
+        String[] command = LanguageSupport.getRunCommandInteractive(language, code, javaExtraFlags);
         Path cgroup = cgroups.createRun();
 
         Process process;

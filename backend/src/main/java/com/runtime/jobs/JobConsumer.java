@@ -39,6 +39,9 @@ public class JobConsumer
     @Value("${executor.min-free-mb:0}")
     private long minFreeMb;
 
+    @Value("${executor.max-memory-pressure:0}")
+    private double maxMemoryPressure;
+
     private final List<Thread> workerThreads = new ArrayList<>();
     private volatile boolean running = true;
 
@@ -57,12 +60,14 @@ public class JobConsumer
         int count = Math.max(1, workers);
         for (int i = 0; i < count; i++)
         {
-            Thread t = new Thread(this::workerLoop, "job-worker-" + i);
+            final boolean primary = i == 0;
+            Thread t = new Thread(() -> workerLoop(primary), "job-worker-" + i);
             t.setDaemon(true);
             t.start();
             workerThreads.add(t);
         }
-        System.out.println("Started " + count + " job worker(s), min free memory " + minFreeMb + " MB");
+        System.out.println("Started " + count + " job worker(s), min free memory " + minFreeMb
+                + " MB, max memory pressure " + maxMemoryPressure + "%");
     }
 
     @PreDestroy
@@ -72,13 +77,13 @@ public class JobConsumer
         workerThreads.forEach(Thread::interrupt);
     }
 
-    private void workerLoop()
+    private void workerLoop(boolean primary)
     {
         while (running)
         {
             try
             {
-                if (minFreeMb > 0 && availableMemoryMb() < minFreeMb)
+                if (!primary && memoryConstrained())
                 {
                     Thread.sleep(500);
                     continue;
@@ -109,6 +114,39 @@ public class JobConsumer
                 }
             }
         }
+    }
+
+    private boolean memoryConstrained()
+    {
+        if (minFreeMb > 0 && availableMemoryMb() < minFreeMb)
+        {
+            return true;
+        }
+        return maxMemoryPressure > 0 && memoryPressure() > maxMemoryPressure;
+    }
+
+    private static double memoryPressure()
+    {
+        try
+        {
+            for (String line : Files.readAllLines(Path.of("/proc/pressure/memory")))
+            {
+                if (line.startsWith("some "))
+                {
+                    for (String field : line.split(" "))
+                    {
+                        if (field.startsWith("avg10="))
+                        {
+                            return Double.parseDouble(field.substring(6));
+                        }
+                    }
+                }
+            }
+        }
+        catch (IOException | NumberFormatException ignored)
+        {
+        }
+        return 0;
     }
 
     private static long availableMemoryMb()

@@ -33,6 +33,7 @@ executor.bwrap.seccomp-file=/opt/runtime/seccomp.bpf
 
 executor.workers=2
 executor.min-free-mb=200
+executor.max-memory-pressure=10
 ws.max-sessions=6
 
 runner.image.java=eclipse-temurin:17
